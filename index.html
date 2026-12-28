@@ -532,10 +532,11 @@ tr.now td{background:var(--accSoft)}
     <h3>Réglages</h3>
     <div class="sect" style="margin-top:12px;padding-top:0;border:0">
       <h4>Exporter / importer</h4>
-      <div class="muted">Exporter crée un fichier avec toutes tes données (tous les mois, charges, crédits, dépenses). Importer remplace les données de l'appli par celles d'un fichier exporté.</div>
+      <div class="muted">Exporter crée un fichier avec toutes tes données (tous les mois, charges, crédits, dépenses). « Exporter en Excel » en fait un tableau à ouvrir dans Excel (il ne se ré-importe pas). Importer remplace les données de l'appli par celles d'un fichier exporté.</div>
       <div class="ie">
         <button class="iebtn" id="btnExport"><span>⬇️</span><b>Exporter</b><small>télécharger la sauvegarde</small></button>
         <button class="iebtn" id="btnImport"><span>⬆️</span><b>Importer</b><small>charger un fichier .json</small></button>
+        <button class="iebtn" id="btnExcel" style="grid-column:1/-1"><span>📊</span><b>Exporter en Excel</b><small>tes mois, charges, crédits et dépenses dans un tableau</small></button>
       </div>
       <input type="file" id="fileImport" accept=".json,application/json" class="hide">
     </div>
@@ -557,7 +558,7 @@ tr.now td{background:var(--accSoft)}
     </div>
     <div class="sect">
       <h4>Version de l'appli</h4>
-      <div class="fill" style="border:0"><div class="t">Version <span id="appVer">budget-v22</span><small id="appVerInfo">Les mises à jour s'installent toutes seules.</small></div><button class="btn ghost" id="btnUpdate">Rechercher</button></div>
+      <div class="fill" style="border:0"><div class="t">Version <span id="appVer">budget-v23</span><small id="appVerInfo">Les mises à jour s'installent toutes seules.</small></div><button class="btn ghost" id="btnUpdate">Rechercher</button></div>
     </div>
     <div class="sect">
       <h4>Réinitialiser</h4>
@@ -728,6 +729,47 @@ async function writeFolder(manual){
   lastWrite=new Date();lastErr=null;folderOk=true;setSync();if(manual)toast("Sauvegarde enregistrée");
 }
 function download(name){const b=new Blob([JSON.stringify(S,null,1)],{type:"application/json"});const a=document.createElement("a");a.href=URL.createObjectURL(b);a.download=name||FILE;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
+/* ---------- Export Excel : un classeur lisible de toutes tes données ---------- */
+function loadExcelJS(){return window.ExcelJS?Promise.resolve():new Promise((ok,ko)=>{const s=document.createElement("script");s.src="lib/exceljs.min.js";s.onload=ok;s.onerror=()=>ko(new Error("lib"));document.head.appendChild(s)})}
+async function exportExcel(){
+  toast("Préparation du fichier Excel…");
+  try{await loadExcelJS()}catch(e){toast("Impossible de charger l'outil Excel : vérifie ta connexion",4000);return}
+  const wb=new ExcelJS.Workbook();wb.creator="Mon budget";wb.created=new Date();
+  const ACC="FFD9734E",SOFT="FFF7F0E8",EUR='#,##0.00 "€"',F={name:"Arial",size:10};
+  const sheet=(name,cols)=>{const ws=wb.addWorksheet(name,{views:[{state:"frozen",ySplit:1}]});ws.columns=cols.map(([h,w,eur])=>({header:h,width:w,style:{font:F,...(eur?{numFmt:EUR}:{})}}));
+    const h=ws.getRow(1);h.font={...F,bold:true,color:{argb:"FFFFFFFF"}};h.fill={type:"pattern",pattern:"solid",fgColor:{argb:ACC}};h.alignment={vertical:"middle",wrapText:true};h.height=30;return ws};
+  const total=(ws,label,cols,first)=>{const n=ws.rowCount;if(n<first)return;const r=ws.addRow([]);r.getCell(1).value=label;
+    cols.forEach(c=>{const L=ws.getColumn(c).letter;r.getCell(c).value={formula:`SUM(${L}${first}:${L}${n})`}});r.font={...F,bold:true};r.fill={type:"pattern",pattern:"solid",fgColor:{argb:SOFT}}};
+  const d=s=>s?new Date(s+"T12:00"):null, cc=CC();
+  // 1. Récap des mois
+  const cols=[["Mois",16],["Salaire",12,1],["Charges perso",13,1],["Crédits perso",13,1]];if(cc)cols.push(["Virement commun",13,1]);
+  cols.push(["Loisirs",11,1],["Exceptionnel",13,1],["Argent reçu",12,1],["Mis de côté",12,1],["Repris sur l'épargne",14,1],["Marge",11,1],["Statut",12]);
+  const ws1=sheet("Mois",cols);
+  keys().forEach(k=>{const r=calc(k);if(r.attente)return;const row=[mLabel(k),r.salaire,r.persoCharges,r.creditsPerso];if(cc)row.push(r.virement);
+    row.push(r.loisirs,r.exc,r.recus+r.retours,r.epargne,r.reprises,r.marge,r.valide?"Validé":S.mois[k].fige?"Clôturé":"En cours");const x=ws1.addRow(row);
+    if(r.marge<0)x.getCell(cols.length-1).font={...F,bold:true,color:{argb:"FFC8553D"}}});
+  total(ws1,"Total",cols.map((c,i)=>c[2]?i+1:0).filter(Boolean),2);
+  // 2. Charges
+  const ws2=sheet("Charges",[["Compte",16],["Nom",26],["Catégorie",18],["Pour qui",14],["Montant / mois",15,1],["Ta part / mois",15,1],["Suivi au jour le jour",12]]);
+  S.perso.forEach(c=>ws2.addRow(["Mon compte",c.nom,c.cat,"Toi",num(c.montant),num(c.montant),c.suivi?"Oui":""]));
+  if(cc)S.commun.forEach(c=>ws2.addRow(["Compte commun",c.nom,c.cat,c.concerne==="commun"?"Partagé":who(c.concerne),num(c.montant),part(c.concerne,num(c.montant)),""]));
+  total(ws2,"Total",[5,6],2);
+  // 3. Crédits + échéancier
+  const ws3=sheet("Crédits",[["Crédit",24],["Compte",15],["Montant à rembourser",15,1],["Déjà payé",13,1],["Reste",13,1],["Mensualité",12,1],["Fin prévue",14],["Dans le budget",11]]);
+  const ws4=sheet("Échéancier",[["Crédit",24],["Mois",16],["Montant",12,1],["Statut",11],["Reste à payer",14,1]]);
+  S.credits.forEach(c=>{const L=loanInfo(c);ws3.addRow([c.nom,c.compte==="commun"?"Compte commun":"Mon compte",num(c.capital),L.paye,L.reste,num(c.mensualite)||null,L.done?"Remboursé":L.fin?mLabel(L.fin):"Non planifiée",c.compte==="perso"?(c.budget?"Oui":"Non"):""]);
+    L.rows.forEach(r=>ws4.addRow([c.nom,mLabel(r.k),r.m,r.s==="ok"?"Payé":r.s==="skip"?"Sauté":"",r.rest]))});
+  // 4. Dépenses et argent reçu
+  const ws5=sheet("Dépenses",[["Mois",16],["Date",12],["Type",20],["Libellé",28],["Montant",12,1],["Quelqu'un me doit",18],["Montant dû",12,1],["Remboursé en",16]]);
+  ws5.getColumn(2).numFmt="dd/mm/yyyy";
+  const envNom=b=>b==="loisirs"?"Loisirs":((S.perso.find(z=>z.id===b)||{}).nom||"Enveloppe");
+  keys().forEach(k=>{const m=S.mois[k];const add=(type,x,sign)=>ws5.addRow([mLabel(k),d(x.date),type,x.libelle||"",sign*num(x.montant),x.du?x.du.qui||"Quelqu'un":"",x.du?duAmt(x):null,x.du&&x.du.recuLe?mLabel(x.du.recuLe):x.du?"en attente":""]);
+    (m.exc||[]).forEach(x=>add("Exceptionnel",x,1));Object.entries(m.dep||{}).forEach(([b,l])=>(l||[]).forEach(x=>add(envNom(b),x,1)));(m.recus||[]).forEach(x=>add("Argent reçu",x,-1))});
+  if(ws5.rowCount>1){ws5.addRow([]);ws5.addRow(["Les montants reçus sont en négatif : ils rentrent sur ton compte."]).font={...F,italic:true,color:{argb:"FF8A7B70"}}}
+  const buf=await wb.xlsx.writeBuffer();const b=new Blob([buf],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
+  const a=document.createElement("a");a.href=URL.createObjectURL(b);a.download="Mon-budget-"+todayISO()+".xlsx";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+  toast("Excel téléchargé : "+a.download,3500);
+}
 function exportNow(){if(!S.savedAt)S.savedAt=new Date().toISOString();const d=new Date(),n="budget-export-"+d.toISOString().slice(0,10)+".json";download(n);toast("Export téléchargé : "+n,3500)}
 async function saveNow(){if(fsOK()){if(!dirHandle){await chooseFolder();return}if(await ensurePerm(true)){if(!lastWrite)await readFolder();await writeFolder(true)}else toast("Autorise l'accès au dossier")}else{toast("✓ Tout est enregistré automatiquement sur cet appareil. Copie de sécurité : ⚙︎ › Exporter",4500)}}
 function setSync(){const sb=document.getElementById("btnSave");if(sb)sb.classList.toggle("hide",!fsOK());const el=document.getElementById("sync");let ok=false,t;
@@ -1538,7 +1580,7 @@ document.getElementById("btnReset").onclick=async()=>{
 };
 document.getElementById("tCommun").onclick=()=>{S.reglages.commun=!CC();persist();renderAll();renderSettings()};
 document.getElementById("tArrondi").onclick=()=>{S.reglages.arrondi=!ARR();persist();renderAll();renderSettings()};
-document.getElementById("btnExport").onclick=exportNow;
+document.getElementById("btnExport").onclick=exportNow;document.getElementById("btnExcel").onclick=exportExcel;
 document.getElementById("btnImport").onclick=()=>document.getElementById("fileImport").click();
 document.getElementById("fileImport").onchange=async e=>{const f=e.target.files[0];e.target.value="";if(!f)return;
   let d;try{d=JSON.parse(await f.text())}catch(err){toast("Ce fichier n'est pas une sauvegarde lisible",4000);return}
