@@ -432,6 +432,8 @@ tr.now td{background:var(--accSoft)}
 .bs .icf{display:flex;align-items:center;justify-content:space-between;cursor:pointer}
 .bs .icf b{font-size:14px;font-weight:600;color:var(--mu)}
 .icg{display:grid;grid-template-columns:repeat(8,1fr);gap:4px;background:var(--s2);border-radius:14px;padding:8px;margin:-4px 0 10px}
+.icg small{grid-column:1/-1;color:var(--mu);font-size:11.5px;font-weight:700;padding:8px 4px 0}
+.catb{border:0;background:var(--s2);border-radius:10px;width:32px;height:32px;font-size:16px;cursor:pointer;padding:0;margin-right:3px}
 .icg button{border:0;background:none;font-size:21px;padding:6px 0;border-radius:10px;cursor:pointer;font-family:inherit}
 .icg button.sel{background:var(--s1);box-shadow:0 0 0 2px var(--acc)}
 .icg .auto{font-size:11px;font-weight:700;color:var(--mu)}
@@ -582,7 +584,7 @@ tr.now td{background:var(--accSoft)}
     </div>
     <div class="sect">
       <h4>Version de l'appli</h4>
-      <div class="fill" style="border:0"><div class="t">Version <span id="appVer">budget-v26</span><small id="appVerInfo">Les mises à jour s'installent toutes seules.</small></div><button class="btn ghost" id="btnUpdate">Rechercher</button></div>
+      <div class="fill" style="border:0"><div class="t">Version <span id="appVer">budget-v27</span><small id="appVerInfo">Les mises à jour s'installent toutes seules.</small></div><button class="btn ghost" id="btnUpdate">Rechercher</button></div>
     </div>
     <div class="sect">
       <h4>Réinitialiser</h4>
@@ -1086,7 +1088,8 @@ const KEYEMO=[
   [/parking|stationnement/,"🅿️"],
   [/moto|scooter/,"🏍️"],
   [/voiture|auto|v[ée]hicule|garage|entretien|contr[ôo]le technique|lld|loa/,"🚗"],
-  [/loyer|logement|immo|maison|appart|charges? de copro|syndic|copropri[ée]t[ée]/,"🏠"],
+  [/immeuble|syndic|copro|r[ée]sidence|b[âa]timent/,"🏢"],
+  [/loyer|logement|immo|maison|appart/,"🏠"],
   [/(^|[^a-zà-ÿ])eau([^a-zà-ÿ]|$)|veolia|suez/,"💧"],
   [/gaz|chauffage|fioul|granul[ée]s|(^|[^a-z])bois/,"🔥"],
   [/[ée]lectri|edf|engie|totalenergies|[ée]nergie|ekwateur/,"⚡"],
@@ -1119,8 +1122,14 @@ const KEYEMO=[
   [/abonnement/,"🔁"]];
 // Catégories assez précises pour donner une icône ; sinon on affiche l'initiale du nom
 const CATSURE={"Logement":"🏠","Crédits":"💳","Énergie":"⚡","Véhicule":"🚗","Assurances":"🛡️","Transport":"🚆","Banque & impôts":"🏦"};
-const ICOS=["🏠","⚡","🔥","💧","🌐","📱","📺","🛡️","🩺","🦷","👓","💊","🚗","⛽","🛣️","🅿️","🚆","🚲","✈️","🛒","🍽️","🐾","🧸","🎓","🏋️","🎬","🎵","▶️","🎮","🤖","☁️","💻","📦","📚","📰","🔁","🏦","🏛️","💳","🐖","📷","🎁","💇","🧺","❤️","🧾"];
-const pasEmo=(nom,cat)=>{const n=(nom||"").toLowerCase();for(const [re,e] of KEYEMO)if(re.test(n))return e;return CATSURE[cat]||""};
+const ICOG=[["Maison","🏠 🏢 🏡 🏘️ 🔑 🛋️ 🛏️ 🚿 🧹 🧺 🛠️ 🔨 🪴 🌳 📦"],["Énergie et télécom","⚡ 💡 🔥 💧 🌡️ ☀️ ♻️ 🗑️ 🌐 📶 📱 ☎️ 📺"],["Transport","🚗 🚙 🏍️ 🛵 ⛽ 🔌 🔧 🛞 🛣️ 🅿️ 🚆 🚇 🚌 🚕 🚲 🛴 ✈️"],["Courses et repas","🛒 🥖 🥩 🥦 🍎 🍼 🍽️ 🍕 🍔 🥪 ☕ 🍷 🍺"],["Santé et bien-être","🩺 💊 🦷 👓 🏥 🧠 💇 💅 💄 🏋️ 🧘 🏊"],["Famille et animaux","👶 🧸 🎒 🎓 👵 💍 🐾 🐶 🐱 🐟 🐴"],["Loisirs","🎬 🎵 🎧 ▶️ 🎮 🎟️ 🎨 📚 📰 📷 ⚽ 🎾 🎣 🏖️ 🏕️ ⛷️ 🎉"],["Achats","🛍️ 👕 👟 💻 🖨️ ⌚ 🎁 💐 🤖 ☁️ 🔁"],["Argent et divers","🏦 🏛️ 💳 💶 💰 🐖 📈 🧾 📄 ⚖️ 🛡️ ☂️ 🔒 ❤️ 🤝 ⭐ 📌"]];
+const icoGrid=t=>`<button type="button" data-i="" class="auto">Auto</button>`+ICOG.map(([n,l])=>`<small>${n}</small>`+l.split(" ").map(e=>`<button type="button" data-i="${e}">${e}</button>`).join("")).join("");
+/* Emoji d'une catégorie : celui choisi par la personne, sinon celui d'origine */
+const catEmo=k=>(S.reglages.catIco||{})[k]||CATEMO[k]||"🧾";
+function sheetCat(k){const w=sheet(`<h4>${esc(k)}</h4><div class="sub">Choisis l'emoji de cette catégorie</div><div class="icg" style="margin:0">${icoGrid()}</div>`);
+  w.querySelectorAll("[data-i]").forEach(b=>{b.classList.toggle("sel",b.dataset.i===((S.reglages.catIco||{})[k]||""));
+    b.onclick=()=>{const C=S.reglages.catIco=S.reglages.catIco||{};if(b.dataset.i)C[k]=b.dataset.i;else delete C[k];persist();w.close();renderAll()}})}
+const pasEmo=(nom,cat)=>{const n=(nom||"").toLowerCase();for(const [re,e] of KEYEMO)if(re.test(n))return e;return (S.reglages.catIco||{})[cat]||CATSURE[cat]||""};
 const pas=(nom,cat,ico)=>{const col=CATCOL[cat]||"#8A7B70",e=ico||pasEmo(nom,cat);
   return e?`<span class="pas" style="background:${col}22">${e}</span>`:`<span class="pas ini" style="background:${col}22;color:${col}">${esc(((nom||"").trim()[0]||"?").toUpperCase())}</span>`};
 const eur0=n=>{const r=Math.round(num(n)*100)/100;return eur(r,r%1?2:0)};
@@ -1139,7 +1148,7 @@ function groups(list,extra){
   const L0=S[list].filter(visible),by={};L0.forEach(c=>{(by[c.cat]=by[c.cat]||[]).push(chRow(list,c))});
   const tot={};L0.forEach(c=>{tot[c.cat]=(tot[c.cat]||0)+amt(c,cur)});
   extra.forEach(x=>{(by["Crédits"]=by["Crédits"]||[]).push(x.html);tot["Crédits"]=(tot["Crédits"]||0)+x.m});
-  return CATS.filter(k=>by[k]).map(k=>`<div class="grp"><div class="gh"><span>${CATEMO[k]} ${esc(k)}<small>${by[k].length}</small></span><span class="num">${eur0(tot[k])}</span></div>${by[k].join("")}</div>`).join("");
+  return CATS.filter(k=>by[k]).map(k=>`<div class="grp"><div class="gh"><span><button type="button" class="catb" data-catico="${esc(k)}" aria-label="Changer l'emoji de ${esc(k)}">${catEmo(k)}</button> ${esc(k)}<small>${by[k].length}</small></span><span class="num">${eur0(tot[k])}</span></div>${by[k].join("")}</div>`).join("");
 }
 /* Bas de l'onglet Compte commun : ce que chacun doit y mettre */
 function carteVerser(tc,mp){const ar=v=>Math.ceil(Math.round(v*100)/100/50)*50,g=partGen(cur),nx=Object.keys(S.reglages.parts||{}).filter(x=>x>cur).sort()[0];
@@ -1215,8 +1224,8 @@ function sheetEdit(list,id,preset){
   const w=sheet(`<h4>${it?"Modifier":"Nouvelle charge"}</h4><div class="sub">${list==="commun"?"Prélevée sur le compte commun":"Prélevée sur ton compte"}</div>
     <div class="bamt"><input id="bsM" inputmode="decimal" placeholder="0" value="${v.montant===""?"":String(Math.round(num(v.montant)*100)/100).replace(".",",")}"><span>€ / mois</span></div>
     <label class="field"><small>Nom</small><input id="bsN" value="${esc(v.nom)}" placeholder="Ex. Électricité" autocomplete="off"></label>
-    <div class="field icf" id="bsI"><span><small>Icône</small><b>Touche pour choisir</b></span><span id="bsIp"></span></div><div class="icg hide" id="bsG"><button type="button" data-i="" class="auto">Auto</button>${ICOS.map(e=>`<button type="button" data-i="${e}">${e}</button>`).join("")}</div>
-    <label class="field"><small>Catégorie</small><select id="bsC">${CATS.map(c=>`<option ${c===v.cat?"selected":""}>${c}</option>`).join("")}</select></label>
+    <div class="field icf" id="bsI"><span><small>Icône</small><b>Touche pour choisir</b></span><span id="bsIp"></span></div><div class="icg hide" id="bsG">${icoGrid()}</div>
+    <label class="field"><small>Catégorie</small><select id="bsC">${CATS.map(c=>`<option value="${c}" ${c===v.cat?"selected":""}>${catEmo(c)} ${c}</option>`).join("")}</select></label>
     ${list==="commun"?`<div class="flbl">Pour qui ?</div><div class="who">${whoB.map(([k,e,l])=>`<button type="button" data-w="${k}" class="${v.concerne===k?"sel":""}"><span>${e}</span>${esc(l)}</button>`).join("")}</div><div id="bsPc">${pctHTML()}<button type="button" class="blnk" id="bsPg"></button></div><div class="part" id="bsP"></div>`
       :`<div class="field tg" id="bsS"><span><b>Suivre au jour le jour</b><small>pour noter tes dépenses dans le Pointage (courses, carburant…)</small></span><span class="sw ${v.suivi?"on":""}"></span></div>`}
     <button type="button" class="okb" id="bsOk">${it?"Enregistrer":"Ajouter"}</button>
@@ -1605,6 +1614,7 @@ main.addEventListener("click",async e=>{
   const t=e.target.closest("button,[data-go],[data-ctoggle],[data-goview],[data-edit],[data-goto-credit],[data-apedit],[data-duline],[data-partgen],[data-aptab],[data-chk]");if(!t)return;const d=t.dataset;
   if(Date.now()-swJust<350)return;
   const swo=t.closest(".swr");if((d.edit||d.apedit)&&main.querySelector(".swr.open")){main.querySelectorAll(".swr.open").forEach(x=>x.classList.remove("open"));return}
+  if(d.catico){sheetCat(d.catico);return}
   if(d.partgen){sheetPartGen();return}
   if(d.partcr){sheetPartCredit(S.credits.find(c=>c.id===d.partcr));return}
   if(d.edit){const [L,id]=d.edit.split(":");sheetEdit(L,id);return}
