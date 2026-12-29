@@ -558,7 +558,7 @@ tr.now td{background:var(--accSoft)}
     </div>
     <div class="sect">
       <h4>Version de l'appli</h4>
-      <div class="fill" style="border:0"><div class="t">Version <span id="appVer">budget-v23</span><small id="appVerInfo">Les mises à jour s'installent toutes seules.</small></div><button class="btn ghost" id="btnUpdate">Rechercher</button></div>
+      <div class="fill" style="border:0"><div class="t">Version <span id="appVer">budget-v24</span><small id="appVerInfo">Les mises à jour s'installent toutes seules.</small></div><button class="btn ghost" id="btnUpdate">Rechercher</button></div>
     </div>
     <div class="sect">
       <h4>Réinitialiser</h4>
@@ -641,12 +641,20 @@ function loanInfo(c){
 const moisCredit=(c,k)=>{const r=schedule(c).find(x=>x.k===k);return r?r.m:0};
 
 /* ---------- Calcul du mois ---------- */
+/* Montant d'une charge pour un mois donné : chaque changement s'applique à partir d'un mois,
+   les mois d'avant gardent l'ancien montant. c.hist = {"AAAA-MM": montant | null (charge arrêtée)}. */
+const hasHist=c=>!!(c.hist&&Object.keys(c.hist).length);
+function amtRaw(c,k){if(!hasHist(c))return num(c.montant);let b=null;for(const x in c.hist)if(x<=k&&(b===null||x>b))b=x;return b===null?null:c.hist[b]}
+const amt=(c,k)=>{const v=amtRaw(c,k);return v===null?0:num(v)}, actif=(c,k)=>amtRaw(c,k)!==null;
+function setFrom(c,k,v){if(!hasHist(c))c.hist={"0000-00":num(c.montant)};c.hist[k]=v;
+  const ks=Object.keys(c.hist).sort(),last=ks[ks.length-1];if(c.hist[last]!==null)c.montant=c.hist[last]}
+const avant=k=>keys().some(x=>x<k);
 function fixes(k){
-  const persoCharges=S.perso.reduce((a,c)=>a+num(c.montant),0);
+  const persoCharges=S.perso.reduce((a,c)=>a+amt(c,k),0);
   const creditsPerso=S.credits.filter(c=>c.compte==="perso"&&c.budget).reduce((a,c)=>a+moisCredit(c,k),0);
   const crC=S.credits.filter(c=>c.compte==="commun").map(c=>({c,m:moisCredit(c,k)}));
-  const totalCommun=S.commun.reduce((a,c)=>a+num(c.montant),0)+crC.reduce((a,x)=>a+x.m,0);
-  const maPart=S.commun.reduce((a,c)=>a+part(c.concerne,num(c.montant)),0)+crC.reduce((a,x)=>a+part(x.c.concerne,x.m),0);
+  const totalCommun=S.commun.reduce((a,c)=>a+amt(c,k),0)+crC.reduce((a,x)=>a+x.m,0);
+  const maPart=S.commun.reduce((a,c)=>a+part(c.concerne,amt(c,k)),0)+crC.reduce((a,x)=>a+part(x.c.concerne,x.m),0);
   return {persoCharges,creditsPerso,virement:Math.ceil(Math.round(maPart*100)/100/50)*50,totalCommun,maPart};
 }
 /* ---------- « On me doit » : dépenses avancées pour quelqu'un ---------- */
@@ -669,7 +677,7 @@ function calc(k){
   // Budgets suivis au fil du mois (loisirs + charges perso marquées 📝) : on compte le budget, ou le réel s'il est dépassé
   const dep=m.dep||{}, sum=a=>(a||[]).reduce((x,d)=>x+num(d.montant),0), part=a=>(a||[]).reduce((x,d)=>x+net(d),0);
   const loisirsBudget=num(m.loisirs), loisirsDep=part(dep.loisirs), loisirs=Math.max(loisirsBudget,sum(dep.loisirs)); // budget ou argent réellement sorti
-  const depasse=S.perso.filter(c=>c.suivi).reduce((a,c)=>a+Math.max(0,sum(dep[c.id])-num(c.montant)),0);
+  const depasse=S.perso.filter(c=>c.suivi).reduce((a,c)=>a+Math.max(0,sum(dep[c.id])-amt(c,k)),0);
   const V=m.valide; // étape 2 : salaire, virement et épargne bloqués à la validation
   const manuel=m.virement!==undefined&&m.virement!==null&&m.virement!=="";
   const auto=!CC()?0:ARR()?Math.ceil(Math.round(f.maPart*100)/100/50)*50:Math.round(f.maPart*100)/100;
@@ -751,8 +759,8 @@ async function exportExcel(){
   total(ws1,"Total",cols.map((c,i)=>c[2]?i+1:0).filter(Boolean),2);
   // 2. Charges
   const ws2=sheet("Charges",[["Compte",16],["Nom",26],["Catégorie",18],["Pour qui",14],["Montant / mois",15,1],["Ta part / mois",15,1],["Suivi au jour le jour",12]]);
-  S.perso.forEach(c=>ws2.addRow(["Mon compte",c.nom,c.cat,"Toi",num(c.montant),num(c.montant),c.suivi?"Oui":""]));
-  if(cc)S.commun.forEach(c=>ws2.addRow(["Compte commun",c.nom,c.cat,c.concerne==="commun"?"Partagé":who(c.concerne),num(c.montant),part(c.concerne,num(c.montant)),""]));
+  S.perso.filter(c=>actif(c,cur)).forEach(c=>ws2.addRow(["Mon compte",c.nom,c.cat,"Toi",amt(c,cur),amt(c,cur),c.suivi?"Oui":""]));
+  if(cc)S.commun.filter(c=>actif(c,cur)).forEach(c=>ws2.addRow(["Compte commun",c.nom,c.cat,c.concerne==="commun"?"Partagé":who(c.concerne),amt(c,cur),part(c.concerne,amt(c,cur)),""]));
   total(ws2,"Total",[5,6],2);
   // 3. Crédits + échéancier
   const ws3=sheet("Crédits",[["Crédit",24],["Compte",15],["Montant à rembourser",15,1],["Déjà payé",13,1],["Reste",13,1],["Mensualité",12,1],["Fin prévue",14],["Dans le budget",11]]);
@@ -1082,30 +1090,32 @@ const pas=(nom,cat,ico)=>{const col=CATCOL[cat]||"#8A7B70",e=ico||pasEmo(nom,cat
   return e?`<span class="pas" style="background:${col}22">${e}</span>`:`<span class="pas ini" style="background:${col}22;color:${col}">${esc(((nom||"").trim()[0]||"?").toUpperCase())}</span>`};
 const eur0=n=>{const r=Math.round(num(n)*100)/100;return eur(r,r%1?2:0)};
 let chTab="perso";
+function aVenir(c){if(!hasHist(c))return"";const k=Object.keys(c.hist).filter(x=>x>cur).sort()[0];if(!k)return"";const v=c.hist[k];return (v===null?"s'arrête en ":eur0(v)+" à partir de ")+mLabel(k)}
+const visible=c=>actif(c,cur)||!!aVenir(c);
 function chRow(list,c){
-  const sub=list==="perso"?(c.suivi?"suivi au jour le jour":""):c.concerne==="commun"?"partagé · ta part "+eur0(num(c.montant)/2):c.concerne==="moi"?"pour toi":"pour "+esc(who("autre"));
+  const sub=list==="perso"?(c.suivi?"suivi au jour le jour":""):c.concerne==="commun"?"partagé · ta part "+eur0(amt(c,cur)/2):c.concerne==="moi"?"pour toi":"pour "+esc(who("autre"));
   return `<div class="swr"><button class="sdel" data-del="${list}" data-id="${c.id}">Supprimer</button>
-    <div class="it" data-edit="${list}:${c.id}">${pas(c.nom,c.cat,c.ico)}<div class="n"><b>${esc(c.nom)||'<span class="muted">Sans nom</span>'}</b>${sub?`<small>${sub}</small>`:""}</div><div class="v num">${eur0(c.montant)}</div></div></div>`;
+    <div class="it" data-edit="${list}:${c.id}">${pas(c.nom,c.cat,c.ico)}<div class="n"><b>${esc(c.nom)||'<span class="muted">Sans nom</span>'}</b>${sub?`<small>${sub}</small>`:""}${aVenir(c)?`<span class="due">${esc(aVenir(c))}</span>`:""}</div><div class="v num">${eur0(amt(c,cur))}</div></div></div>`;
 }
 function crRow(c,m,sub){return `<div class="it link" data-goto-credit="${c.id}">${pas(c.nom,"Crédits",c.ico)}<div class="n"><b>${esc(c.nom)}</b><small>${sub}</small></div><div class="v num" ${c.compte==="perso"&&!c.budget?'style="color:var(--mu);text-decoration:line-through"':""}>${eur0(m)}</div><span class="go">›</span></div>`}
 function groups(list,extra){
-  const by={};S[list].forEach(c=>{(by[c.cat]=by[c.cat]||[]).push(chRow(list,c))});
-  const tot={};S[list].forEach(c=>{tot[c.cat]=(tot[c.cat]||0)+num(c.montant)});
+  const L0=S[list].filter(visible),by={};L0.forEach(c=>{(by[c.cat]=by[c.cat]||[]).push(chRow(list,c))});
+  const tot={};L0.forEach(c=>{tot[c.cat]=(tot[c.cat]||0)+amt(c,cur)});
   extra.forEach(x=>{(by["Crédits"]=by["Crédits"]||[]).push(x.html);tot["Crédits"]=(tot["Crédits"]||0)+x.m});
   return CATS.filter(k=>by[k]).map(k=>`<div class="grp"><div class="gh"><span>${CATEMO[k]} ${esc(k)}<small>${by[k].length}</small></span><span class="num">${eur0(tot[k])}</span></div>${by[k].join("")}</div>`).join("");
 }
 function renderCharges(){
   if(!CC())chTab="perso";
-  const tp=S.perso.reduce((a,c)=>a+num(c.montant),0);
+  const tp=S.perso.reduce((a,c)=>a+amt(c,cur),0);
   const crC=S.credits.filter(c=>c.compte==="commun");
-  const tc=S.commun.reduce((a,c)=>a+num(c.montant),0)+crC.reduce((a,c)=>a+moisCredit(c,cur),0);
-  const mp=S.commun.reduce((a,c)=>a+part(c.concerne,num(c.montant)),0)+crC.reduce((a,c)=>a+part(c.concerne,moisCredit(c,cur)),0);
+  const tc=S.commun.reduce((a,c)=>a+amt(c,cur),0)+crC.reduce((a,c)=>a+moisCredit(c,cur),0);
+  const mp=S.commun.reduce((a,c)=>a+part(c.concerne,amt(c,cur)),0)+crC.reduce((a,c)=>a+part(c.concerne,moisCredit(c,cur)),0);
   const crP=S.credits.filter(c=>c.compte==="perso"&&loanInfo(c).rows.some(r=>r.k===cur));
   const tpc=S.credits.filter(c=>c.compte==="perso"&&c.budget).reduce((a,c)=>a+moisCredit(c,cur),0);
   const P=chTab==="perso";
   const extra=P?crP.map(c=>({m:c.budget?moisCredit(c,cur):0,html:crRow(c,moisCredit(c,cur),c.budget?"crédit · voir le suivi":"hors budget · non déduit")}))
              :crC.map(c=>({m:moisCredit(c,cur),html:crRow(c,moisCredit(c,cur),"crédit suivi · "+(c.concerne==="commun"?"partagé":esc(who(c.concerne))))}));
-  const empty=!(P?S.perso.length||crP.length:S.commun.length||crC.length);
+  const empty=!(P?S.perso.some(visible)||crP.length:S.commun.some(visible)||crC.length);
   document.getElementById("v-charges").innerHTML=`<div class="chw">
     <div class="chtop"><h2>Mes charges</h2><button class="plusb" data-addsheet="${P?"perso":"commun"}">+ Ajouter</button></div>
     ${CC()?`<div class="tabs2"><button data-chtab="perso" class="${P?"on":""}">Mon compte</button><button data-chtab="commun" class="${P?"":"on"}">Compte commun</button></div>`:""}
@@ -1134,7 +1144,7 @@ function sheetTiles(list){
   w.querySelector("[data-tocredit]").onclick=()=>{w.close();view="credits";renderAll();window.scrollTo({top:0});wizard(list==="commun"?"commun":"perso")};
 }
 function sheetEdit(list,id,preset){
-  const it=id?S[list].find(z=>z.id===id):null;const v=it?{...it}:{nom:preset.nom,cat:preset.cat,montant:"",concerne:"commun",suivi:false};
+  const it=id?S[list].find(z=>z.id===id):null;const v=it?{...it,montant:amt(it,cur)}:{nom:preset.nom,cat:preset.cat,montant:"",concerne:"commun",suivi:false};
   const whoB=[["commun","👥","Partagé"],["moi","🙋",who("moi")],["autre","🧑",who("autre")]];
   const w=sheet(`<h4>${it?"Modifier":"Nouvelle charge"}</h4><div class="sub">${list==="commun"?"Prélevée sur le compte commun":"Prélevée sur ton compte"}</div>
     <div class="bamt"><input id="bsM" inputmode="decimal" placeholder="0" value="${v.montant===""?"":String(Math.round(num(v.montant)*100)/100).replace(".",",")}"><span>€ / mois</span></div>
@@ -1161,11 +1171,40 @@ function sheetEdit(list,id,preset){
     if(!it&&m&&mo&&mo.fige){const pp=list==="commun"?part(v.concerne,m):m;
       aussi=await ask("Compter aussi cette charge pour "+mLabel(cur)+" ?\nLe mois est déjà "+(mo.valide?"validé":"clôturé")+".\n\nOui : « "+(nom||"la charge")+" » compte dès ce mois"+(list==="perso"?" et ta marge baisse de "+eur(m)+".":(mo.valide?" (ta part : "+eur(pp)+" ; le virement déjà validé ne change pas).":"."))+"\nNon : elle démarre le mois suivant.","Oui, dès "+mOnly(cur),false,"Non, mois suivant");
       if(aussi){const f=mo.fige;if(list==="perso")f.persoCharges=num(f.persoCharges)+m;else{f.totalCommun=num(f.totalCommun)+m;f.maPart=num(f.maPart)+pp;if(!mo.valide)f.virement=Math.ceil(Math.round(f.maPart*100)/100/50)*50}}}
-    const o=it||{id:uid()};o.nom=nom;o.cat=w.querySelector("#bsC").value;if(v.ico)o.ico=v.ico;else delete o.ico;o.montant=m;if(list==="commun")o.concerne=v.concerne;else{if(v.suivi)o.suivi=true;else delete o.suivi}
-    if(!it)S[list].push(o);persist();w.close();renderAll();toast(it?"Modifié":"« "+(nom||"Charge")+" » ajoutée"+(S.mois[cur]&&S.mois[cur].fige?(aussi?" dès "+mOnly(cur):" à partir du mois suivant"):""))};
-  const dl=w.querySelector("#bsDel");if(dl)dl.onclick=async()=>{if(!await ask("Supprimer « "+(it.nom||"cette charge")+" » ?","Supprimer",true))return;S[list]=S[list].filter(z=>z.id!==id);persist();w.close();renderAll()};
+    // Changement de montant : on choisit le mois de départ, les mois d'avant gardent l'ancien montant
+    let note="";
+    if(it&&Math.abs(amt(it,cur)-m)>0.004){const old=amt(it,cur),ch=await choixMois((nom||"Charge")+" : "+eur(old)+" → "+eur(m),it,true);
+      if(!ch)return;
+      changeCharge(list,it,()=>{if(ch==="tout"){if(hasHist(it)){for(const x in it.hist)if(x<=cur&&it.hist[x]!==null)it.hist[x]=m;setFrom(it,cur,m)}else it.montant=m}else setFrom(it,ch,m)});
+      note=ch==="tout"?" pour tous les mois":" à partir de "+mLabel(ch)}
+    const o=it||{id:uid()};o.nom=nom;o.cat=w.querySelector("#bsC").value;if(v.ico)o.ico=v.ico;else delete o.ico;
+    if(!it){o.montant=m;if(avant(cur)||(mo&&mo.fige&&!aussi)){const st=(mo&&mo.fige&&!aussi)?addM(cur,1):cur;o.hist={[st]:m}}}
+    if(list==="commun")o.concerne=v.concerne;else{if(v.suivi)o.suivi=true;else delete o.suivi}
+    if(!it)S[list].push(o);persist();w.close();renderAll();toast(it?"Modifié"+note:"« "+(nom||"Charge")+" » ajoutée"+(S.mois[cur]&&S.mois[cur].fige?(aussi?" dès "+mOnly(cur):" à partir du mois suivant"):""))};
+  const dl=w.querySelector("#bsDel");if(dl)dl.onclick=async()=>{if(!await stopCharge(list,id))return;persist();w.close();renderAll()};
   setTimeout(()=>{(it?null:(v.nom?M:N))?.focus()},260);
 }
+/* Applique un changement de charge et reporte l'écart sur la photo des mois déjà figés concernés */
+function changeCharge(list,c,fn){const F=keys().filter(k=>S.mois[k].fige),av=F.map(k=>amt(c,k));fn();
+  F.forEach((k,i)=>{const e=amt(c,k)-av[i],f=S.mois[k].fige;if(!e)return;
+    if(list==="perso")f.persoCharges=num(f.persoCharges)+e;else{f.totalCommun=num(f.totalCommun)+e;f.maPart=num(f.maPart)+part(c.concerne,e);if(!S.mois[k].valide)f.virement=Math.ceil(Math.round(f.maPart*100)/100/50)*50}})}
+/* « À partir de quand ? » : mois affiché, mois suivant, ou tous les mois. Renvoie un mois, "tout" ou null (annulé) */
+function choixMois(titre,c,tout){return new Promise(ok=>{const nx=addM(cur,1),old=keys().some(x=>x<cur&&actif(c,x));let r=null;
+  const w=sheet(`<h4>À partir de quand ?</h4><div class="sub">${esc(titre)}</div>
+    <button type="button" class="okb" data-ch="${nx}">À partir de ${esc(mLabel(nx))}</button>
+    <div class="hint" style="margin:4px 0 0;text-align:center">${esc(mLabel(cur))} ne change pas</div>
+    <button type="button" class="okb soft" data-ch="${cur}">Dès ${esc(mLabel(cur))}</button>
+    ${old?`<div class="hint" style="margin:4px 0 0;text-align:center">les mois d'avant ne changent pas</div>${tout?`<button type="button" class="blnk" data-ch="tout">C'était une erreur : corriger aussi les mois d'avant</button>`:""}`:""}
+    <button type="button" class="blnk" data-ch="">Annuler</button>`);
+  const cl=w.close;w.close=()=>{cl();ok(r)};w.querySelector(".bsd").onclick=w.close;
+  w.querySelectorAll("[data-ch]").forEach(b=>b.onclick=()=>{r=b.dataset.ch||null;w.close()})})}
+/* Supprimer une charge : elle s'arrête au mois choisi ; effacée pour de bon si aucun mois ne l'utilise plus */
+async function stopCharge(list,id){const c=S[list].find(z=>z.id===id);if(!c)return false;
+  if(!c.nom&&!num(c.montant)){S[list]=S[list].filter(z=>z.id!==id);return true}
+  const ch=await choixMois("Arrêter « "+(c.nom||"cette charge")+" »",c,false);if(!ch)return false;
+  changeCharge(list,c,()=>{if(!hasHist(c))c.hist={"0000-00":num(c.montant)};for(const x in c.hist)if(x>ch)delete c.hist[x];c.hist[ch]=null});
+  if(!keys().some(x=>actif(c,x)))S[list]=S[list].filter(z=>z.id!==id);
+  toast("« "+(c.nom||"Charge")+" » arrêtée à partir de "+mLabel(ch),3500);return true}
 /* ---------- Crédits : résumé clair, détail au besoin, création en 3 questions ---------- */
 const openDet={};
 const addM=(k,n)=>{let[y,m]=k.split("-").map(Number);m+=n;y+=Math.floor((m-1)/12);m=((m-1)%12+12)%12+1;return y+"-"+String(m).padStart(2,"0")};
@@ -1260,12 +1299,12 @@ function pointage(k){
     ...(CC()?[{key:"x:vir",nom:"Virement compte commun",sub:"à faire",v:r.virement,ok:!!co.vir,pic:`<span class="pas">🏠</span>`}]:[]),
     {key:"x:epargne",nom:"Mise de côté",sub:"vers l'épargne",v:r.epargne,ok:!!co.epargne,pic:`<span class="pas" style="background:#5E8B6C22">🐖</span>`},
     {key:"b:loisirs",bud:"loisirs",nom:"Loisirs",ico:"🎟️",budget:num(m.loisirs),dep:(m.dep||{}).loisirs||[]},
-    ...S.perso.filter(c=>c.suivi).map(c=>({key:"b:"+c.id,bud:c.id,nom:c.nom||"Charge",ico:"🥪",budget:num(c.montant),dep:(m.dep||{})[c.id]||[]})),
-    ...S.perso.filter(c=>!c.suivi&&num(c.montant)>0).map(c=>({key:"x:"+c.id,nom:c.nom||"Charge",sub:c.cat,v:num(c.montant),ok:!!co[c.id],pic:pas(c.nom,c.cat,c.ico)})),
+    ...S.perso.filter(c=>c.suivi&&actif(c,k)).map(c=>({key:"b:"+c.id,bud:c.id,nom:c.nom||"Charge",ico:"🥪",budget:amt(c,k),dep:(m.dep||{})[c.id]||[]})),
+    ...S.perso.filter(c=>!c.suivi&&amt(c,k)>0).map(c=>({key:"x:"+c.id,nom:c.nom||"Charge",sub:c.cat,v:amt(c,k),ok:!!co[c.id],pic:pas(c.nom,c.cat,c.ico)})),
     ...S.credits.filter(c=>c.compte==="perso").map(c=>({c,row:crRow(c)})).filter(x=>x.row&&x.row.m>0).map(({c,row})=>({key:"cr:"+c.id,nom:c.nom,sub:c.budget?"crédit":"crédit · hors budget",v:row.m,ok:row.s==="ok",pic:pas(c.nom,"Crédits",c.ico)})),
     ...m.exc.filter(e=>num(e.montant)>0).map(e=>({key:"x:"+e.id,nom:e.libelle||"Dépense exceptionnelle",sub:"exceptionnel",v:num(e.montant),ok:!!co[e.id],pic:pas(e.libelle,"Exceptionnel",e.ico)}))];
   const commun=[
-    ...S.commun.filter(c=>num(c.montant)>0).map(c=>({key:"x:"+c.id,nom:c.nom||"Charge",sub:c.cat+(c.concerne!=="commun"?" · "+who(c.concerne):""),v:num(c.montant),ok:!!co[c.id]})),
+    ...S.commun.filter(c=>amt(c,k)>0).map(c=>({key:"x:"+c.id,nom:c.nom||"Charge",sub:c.cat+(c.concerne!=="commun"?" · "+who(c.concerne):""),v:amt(c,k),ok:!!co[c.id]})),
     ...S.credits.filter(c=>c.compte==="commun").map(c=>({c,row:crRow(c)})).filter(x=>x.row&&x.row.m>0).map(({c,row})=>({key:"cr:"+c.id,nom:c.nom,sub:"crédit suivi",v:row.m,ok:row.s==="ok"}))];
   return {perso,commun};
 }
@@ -1514,7 +1553,7 @@ main.addEventListener("click",async e=>{
   if(d.duannule){const it=itemByRef(d.duannule);if(it&&it.du){it.du.recuLe=null;delete it.du.recuDate;persist();renderAll()}return}
   if(d.delExc){{const x=S.mois[cur].exc.find(z=>z.id===d.delExc);if(x&&!await ask("Supprimer « "+(x.libelle||"cette dépense")+" » ?","Supprimer",true)){main.querySelectorAll(".swr.open").forEach(z=>z.classList.remove("open"));return}}S.mois[cur].exc=S.mois[cur].exc.filter(z=>z.id!==d.delExc);persist();renderAll();return}
   if(d.add){const L=d.add,n=L==="perso"?{id:uid(),nom:"",cat:"Vie courante",montant:0}:{id:uid(),nom:"",cat:"Vie courante",concerne:"commun",montant:0};S[L].push(n);persist();renderAll();main.querySelector(`[data-id="${n.id}"] input`)?.focus();return}
-  if(d.del){const it=S[d.del].find(z=>z.id===d.id);if(it&&(it.nom||num(it.montant))&&!await ask("Supprimer « "+(it.nom||"cette ligne")+" » ?","Supprimer",true)){main.querySelectorAll(".swr.open").forEach(x=>x.classList.remove("open"));return}S[d.del]=S[d.del].filter(z=>z.id!==d.id);persist();renderAll();return}
+  if(d.del){main.querySelectorAll(".swr.open").forEach(x=>x.classList.remove("open"));if(!await stopCharge(d.del,d.id))return;persist();renderAll();return}
   if(d.addCredit){const c={id:uid(),nom:d.addCredit==="perso"?"Nouveau crédit":"Nouveau crédit commun",compte:d.addCredit,concerne:d.addCredit==="perso"?"moi":"commun",capital:0,debut:cur,mensualite:0,budget:d.addCredit==="perso",ech:{}};S.credits.push(c);openPanel[c.id]="params";persist();renderAll();main.querySelector(`[data-cid="${c.id}"] [data-cf="nom"]`)?.select();return}
   if(d.clearfin){const c=S.credits.find(z=>z.id===d.clearfin);c.finCible="";persist();renderAll();toast("Date de fin retirée");return}
   if(d.delCredit){const c=S.credits.find(z=>z.id===d.delCredit);if(!await ask("Supprimer le crédit « "+c.nom+" » ?\nSon suivi mois par mois est effacé. Les mois déjà passés gardent leurs chiffres. Astuce : un crédit remboursé n'a pas besoin d'être supprimé, il se range tout seul dans « Crédits terminés».","Supprimer"))return;
